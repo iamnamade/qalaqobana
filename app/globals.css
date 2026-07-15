@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+:root {
+  --background: #08071d;
+  --background-secondary: #0d0b2c;
+  --surface: #121039;
+  --surface-elevated: #181448;
+  --surface-soft: rgba(255, 255, 255, 0.04);
+  --primary: #7c3aed;
+  --primary-light: #9f67ff;
+  --primary-dark: #5121a8;
+  --accent: #fbbf24;
+  --accent-light: #ffd966;
+  --accent-dark: #d99908;
+  --text-primary: #f8f7ff;
+  --text-secondary: #b9b4d6;
+  --text-muted: #817b9f;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --success: #35c76f;
+  --danger: #ef4444;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-background-secondary: var(--background-secondary);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-primary: var(--primary);
+  --color-primary-light: var(--primary-light);
+  --color-primary-dark: var(--primary-dark);
+  --color-accent: var(--accent);
+  --color-accent-light: var(--accent-light);
+  --color-accent-dark: var(--accent-dark);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-qalaqobana-georgian), sans-serif;
+  --font-serif: var(--font-qalaqobana-georgian), sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    background: var(--background);
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at top, rgba(159, 103, 255, 0.26), transparent 34%),
+      radial-gradient(circle at 85% 14%, rgba(251, 191, 36, 0.12), transparent 18%),
+      linear-gradient(
+        180deg,
+        rgba(10, 8, 38, 0.98) 0%,
+        rgba(8, 7, 29, 1) 48%,
+        rgba(5, 4, 18, 1) 100%
+      );
+  }
+
+  a,
+  button {
+    transition:
+      color 180ms ease,
+      background-color 180ms ease,
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      transform 180ms ease;
+  }
+
+  ::selection {
+    background: rgba(251, 191, 36, 0.32);
+    color: var(--text-primary);
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  50% {
+    transform: translateX(14px);
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
