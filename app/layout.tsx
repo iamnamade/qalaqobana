@@ -85,8 +85,15 @@ export default function RootLayout({
     <html
       lang="ka"
       className={`${qalaqobanaGeorgian.variable} h-full scroll-smooth`}
+      // Browser extensions (e.g. Dark Reader) inject attributes such as
+      // data-darkreader-proxy-injected into <html> before hydration, which
+      // would otherwise throw a hydration mismatch on every page load.
+      suppressHydrationWarning
     >
-      <body className="min-h-full bg-background font-sans text-text-primary antialiased">
+      <body
+        suppressHydrationWarning
+        className="min-h-full bg-background font-sans text-text-primary antialiased"
+      >
         {children}
       </body>
     </html>

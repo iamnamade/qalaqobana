@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { createRoom, isRoomServiceError } from "@/lib/rooms/room-service";
+import { getRoomStore } from "@/lib/rooms/memory-room-store";
+import {
+  createRoom,
+  isRoomServiceError,
+} from "@/lib/rooms/room-service";
 import type { CreateRoomPayload } from "@/types/room";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +26,30 @@ function createErrorResponse(message: string, status: number, code = "UNKNOWN") 
         "Cache-Control": "no-store",
       },
       status,
+    },
+  );
+}
+
+/**
+ * Minimal liveness/listing endpoint used by smoke checks. Returns the codes of
+ * rooms currently held in the in-memory dev store.
+ */
+export async function GET() {
+  const store = getRoomStore();
+
+  return NextResponse.json(
+    {
+      rooms: [...store.values()].map((room) => ({
+        code: room.code,
+        players: room.players.length,
+        status: room.status,
+      })),
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+      status: 200,
     },
   );
 }

@@ -1,30 +1,20 @@
-import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { GameRoomScreen } from "@/components/game/game-room-screen";
-import { getRoomByCode, normalizeRoomCode } from "@/lib/rooms/room-service";
+import { getRoomByCode, getRoomForGameClient, normalizeRoomCode } from "@/lib/rooms/room-service";
 
 export const dynamic = "force-dynamic";
 
-interface RoomGamePageProps {
-  params: Promise<{
-    roomId: string;
-  }>;
-}
+export const metadata = {
+  title: "თამაში | ქალაქობანა",
+  description: "დროებითი თამაშის ეკრანი.",
+};
 
-export async function generateMetadata({
+export default async function RoomGamePage({
   params,
-}: RoomGamePageProps): Promise<Metadata> {
-  const { roomId } = await params;
-  const roomCode = normalizeRoomCode(decodeURIComponent(roomId));
-
-  return {
-    title: roomCode ? `Game ${roomCode} | Qalaqobana` : "Game | Qalaqobana",
-    description: "Temporary local gameplay screen for room-based testing.",
-  };
-}
-
-export default async function RoomGamePage({ params }: RoomGamePageProps) {
+}: {
+  params: Promise<{ roomId: string }>;
+}) {
   const { roomId } = await params;
   const roomCode = normalizeRoomCode(decodeURIComponent(roomId));
   const room = getRoomByCode(roomCode);
@@ -33,9 +23,11 @@ export default async function RoomGamePage({ params }: RoomGamePageProps) {
     notFound();
   }
 
-  if (room.status !== "playing" || !room.gameState) {
+  if (room.status !== "playing" && room.status !== "finished") {
     redirect(`/rooms/${room.code}`);
   }
 
-  return <GameRoomScreen room={room} />;
+  const gameRoom = getRoomForGameClient(roomCode);
+
+  return <GameRoomScreen room={gameRoom} />;
 }

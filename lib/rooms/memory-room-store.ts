@@ -24,3 +24,7 @@ export function getRoomStore() {
   return roomStore;
 }
 
+export function createInitialRoomStore(): RoomStore {
+  return new Map<string, Room>();
+}
+

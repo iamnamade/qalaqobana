@@ -59,6 +59,29 @@ function SettingCard({
   );
 }
 
+/**
+ * Locale time formatting is intentionally client-only: Node and browser Intl
+ * output can differ, which would trigger a hydration mismatch on the lobby.
+ */
+function JoinedAt({ joinedAt }: { joinedAt: string }) {
+  const [formatted, setFormatted] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFormatted(
+      new Date(joinedAt).toLocaleTimeString("ka-GE", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    );
+  }, [joinedAt]);
+
+  return (
+    <p className="mt-1 text-sm text-text-secondary">
+      შემოვიდა {formatted ?? "—"}
+    </p>
+  );
+}
+
 export function RoomLobby({ initialRoom, roomCode }: RoomLobbyProps) {
   const router = useRouter();
   const hasRedirectedRef = useRef(false);
@@ -155,6 +178,50 @@ export function RoomLobby({ initialRoom, roomCode }: RoomLobbyProps) {
     hasRedirectedRef.current = true;
     router.replace(`/rooms/${room.code}/game`);
   }, [room.code, room.status, router]);
+
+  useEffect(() => {
+    if (room.status !== "playing" && room.status !== "finished") {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function refreshAuthoritativeRoom() {
+      if (cancelled) {
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/rooms/${roomCode}/authoritative`, {
+          cache: "no-store",
+          method: "GET",
+        });
+
+        if (!response.ok) {
+          return;
+        }
+
+        const payload = (await response.json()) as { room: Room };
+
+        if (!cancelled) {
+          setRoom(payload.room);
+        }
+      } catch {
+        // Ignore authoritative refresh errors during play.
+      }
+    }
+
+    void refreshAuthoritativeRoom();
+
+    const intervalId = window.setInterval(() => {
+      void refreshAuthoritativeRoom();
+    }, ROOM_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [roomCode, room.status]);
 
   const currentPlayer = useMemo(
     () => room.players.find((player) => player.id === session?.playerId) ?? null,
@@ -435,13 +502,7 @@ export function RoomLobby({ initialRoom, roomCode }: RoomLobbyProps) {
                           </span>
                           <div>
                             <p className="font-semibold text-text-primary">{player.name}</p>
-                            <p className="mt-1 text-sm text-text-secondary">
-                              შემოვიდა{" "}
-                              {new Date(player.joinedAt).toLocaleTimeString("ka-GE", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </p>
+                            <JoinedAt joinedAt={player.joinedAt} />
                           </div>
                         </div>
 
