@@ -57,7 +57,7 @@ export async function POST(
       );
     }
 
-    const room = triggerStop(code, payload);
+    const room = await triggerStop(code, payload);
 
     return NextResponse.json(
       { room },

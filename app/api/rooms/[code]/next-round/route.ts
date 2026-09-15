@@ -57,7 +57,7 @@ export async function POST(
       );
     }
 
-    const room = beginNextRound(code, payload);
+    const room = await beginNextRound(code, payload);
 
     return NextResponse.json(
       { room },

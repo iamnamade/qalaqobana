@@ -66,7 +66,7 @@ export async function POST(
       );
     }
 
-    const response = castVote(code, payload);
+    const response = await castVote(code, payload);
 
     return NextResponse.json(response, {
       headers: {

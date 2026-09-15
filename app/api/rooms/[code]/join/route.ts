@@ -42,7 +42,7 @@ export async function POST(
       playerName: typeof body.playerName === "string" ? body.playerName : "",
     };
 
-    const response = joinRoom(code, payload);
+    const response = await joinRoom(code, payload);
 
     return NextResponse.json(response, {
       headers: {

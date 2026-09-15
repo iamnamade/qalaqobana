@@ -42,7 +42,7 @@ export async function POST(
       playerId: typeof body.playerId === "string" ? body.playerId : "",
     };
 
-    const response = leaveRoom(code, payload);
+    const response = await leaveRoom(code, payload);
 
     return NextResponse.json(response, {
       headers: {

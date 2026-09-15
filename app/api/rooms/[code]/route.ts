@@ -9,7 +9,7 @@ export async function GET(
   context: { params: Promise<{ code: string }> },
 ) {
   const { code } = await context.params;
-  const room = getRoomByCode(code);
+  const room = await getRoomByCode(code);
 
   if (!room) {
     return NextResponse.json(

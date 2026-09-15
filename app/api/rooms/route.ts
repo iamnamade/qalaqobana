@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { getRoomStore } from "@/lib/rooms/memory-room-store";
+import {
+  listRoomCodes,
+  loadRoom,
+} from "@/lib/rooms/room-store";
 import {
   createRoom,
   isRoomServiceError,
@@ -32,18 +35,24 @@ function createErrorResponse(message: string, status: number, code = "UNKNOWN") 
 
 /**
  * Minimal liveness/listing endpoint used by smoke checks. Returns the codes of
- * rooms currently held in the in-memory dev store.
+ * rooms currently held in the persistent room store.
  */
 export async function GET() {
-  const store = getRoomStore();
+  const codes = await listRoomCodes();
 
   return NextResponse.json(
     {
-      rooms: [...store.values()].map((room) => ({
-        code: room.code,
-        players: room.players.length,
-        status: room.status,
-      })),
+      rooms: await Promise.all(
+        codes.map(async (code) => {
+          const room = await loadRoom(code);
+
+          return {
+            code,
+            players: room?.players.length ?? 0,
+            status: room?.status ?? "unknown",
+          };
+        }),
+      ),
     },
     {
       headers: {
@@ -75,7 +84,7 @@ export async function POST(request: Request) {
           : "private",
     };
 
-    const response = createRoom(payload);
+    const response = await createRoom(payload);
 
     return NextResponse.json(response, {
       headers: {

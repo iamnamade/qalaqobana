@@ -76,7 +76,7 @@ export async function POST(
       );
     }
 
-    const response = submitAnswers(code, payload);
+    const response = await submitAnswers(code, payload);
 
     return NextResponse.json(response, {
       headers: {

@@ -10,7 +10,13 @@ import {
   ROOM_CODE_LENGTH,
   ROUND_DURATION_SECONDS,
 } from "@/lib/rooms/constants";
-import { getRoomStore } from "@/lib/rooms/memory-room-store";
+import {
+  deleteRoom,
+  listRoomCodes,
+  loadRoom,
+  lookupRoom,
+  saveRoom,
+} from "@/lib/rooms/room-store";
 import type {
   CreateRoomPayload,
   JoinRoomPayload,
@@ -161,8 +167,9 @@ function validateVisibility(rawVisibility: string): RoomVisibility {
   return rawVisibility as RoomVisibility;
 }
 
-function generateRoomCode(): string {
-  const store = getRoomStore();
+async function generateRoomCode(): Promise<string> {
+  const existingCodes = await listRoomCodes();
+  const takenCodes = new Set(existingCodes);
 
   for (
     let attempt = 0;
@@ -176,7 +183,7 @@ function generateRoomCode(): string {
       code += ROOM_CODE_ALPHABET[randomIndex] ?? "";
     }
 
-    if (!store.has(code)) {
+    if (!takenCodes.has(code)) {
       return code;
     }
   }
@@ -240,16 +247,41 @@ function createTemporaryGameState(totalRounds: number): TemporaryGameState {
   };
 }
 
-function findRoomOrThrow(rawCode: string): Room {
-  const store = getRoomStore();
+/**
+ * Loads and validates a room from the persistent store. Throws
+ * ROOM_NOT_FOUND when the code is unknown and STORE_UNAVAILABLE when the
+ * backing store cannot be reached (serverless cold start / Redis hiccup), so
+ * callers can surface a retryable error instead of a hard 404.
+ */
+async function findRoomOrThrow(rawCode: string): Promise<Room> {
   const code = validateRoomCode(rawCode);
-  const room = store.get(code);
+  const lookup = await lookupRoom(code);
 
-  if (!room) {
+  if (lookup.kind === "store_unavailable") {
+    throw new RoomServiceError(
+      "STORE_UNAVAILABLE",
+      "ოთახის სერვერი დროებით მიუწვდომელია. სცადე ხელახლა.",
+      503,
+    );
+  }
+
+  if (lookup.kind === "missing") {
     throw new RoomServiceError("ROOM_NOT_FOUND", "ოთახი ვერ მოიძებნა", 404);
   }
 
-  return room;
+  return cloneRoom(lookup.room);
+}
+
+async function persistRoom(room: Room): Promise<void> {
+  const saved = await saveRoom(room);
+
+  if (!saved) {
+    throw new RoomServiceError(
+      "STORE_UNAVAILABLE",
+      "ცვლილებების შენახვა ვერ მოხერხდა. სცადე ხელახლა.",
+      503,
+    );
+  }
 }
 
 function normalizeGeorgianAnswer(rawAnswer: string): string {
@@ -287,11 +319,11 @@ function ensureRoundAnswers(room: Room): RoundAnswers {
   return room.roundAnswers;
 }
 
-export function createRoom(payload: CreateRoomPayload) {
+export async function createRoom(payload: CreateRoomPayload) {
   const hostName = validatePlayerName(payload.playerName);
   const hostPlayer = createPlayer(hostName, true);
   const room = {
-    code: generateRoomCode(),
+    code: await generateRoomCode(),
     createdAt: new Date().toISOString(),
     gameState: null,
     hostPlayerId: hostPlayer.id,
@@ -323,7 +355,7 @@ export function createRoom(payload: CreateRoomPayload) {
     lastRoundResults: null,
   } satisfies Room;
 
-  getRoomStore().set(room.code, room);
+  await persistRoom(room);
 
   return {
     player: clonePlayer(hostPlayer),
@@ -331,20 +363,49 @@ export function createRoom(payload: CreateRoomPayload) {
   };
 }
 
-export function getRoomByCode(rawCode: string): Room | null {
+/**
+ * Lookup that distinguishes "room does not exist" from "store temporarily
+ * unreachable" so page routes can render a retry message instead of a 404.
+ */
+export async function findRoom(rawCode: string): Promise<
+  | { kind: "found"; room: Room }
+  | { kind: "not_found" }
+  | { kind: "invalid_code" }
+  | { kind: "store_unavailable" }
+> {
+  const normalizedCode = normalizeRoomCode(rawCode);
+
+  if (normalizedCode.length !== ROOM_CODE_LENGTH) {
+    return { kind: "invalid_code" };
+  }
+
+  const lookup = await lookupRoom(normalizedCode);
+
+  if (lookup.kind === "store_unavailable") {
+    return { kind: "store_unavailable" };
+  }
+
+  if (lookup.kind === "missing") {
+    return { kind: "not_found" };
+  }
+
+  return { kind: "found", room: cloneRoom(lookup.room) };
+}
+
+export async function getRoomByCode(rawCode: string): Promise<Room | null> {
   const normalizedCode = normalizeRoomCode(rawCode);
 
   if (normalizedCode.length !== ROOM_CODE_LENGTH) {
     return null;
   }
 
-  const room = getRoomStore().get(normalizedCode);
+  const room = await loadRoom(normalizedCode);
 
   return room ? cloneRoom(room) : null;
 }
 
-export function joinRoom(rawCode: string, payload: JoinRoomPayload) {
-  const room = findRoomOrThrow(rawCode);
+export async function joinRoom(rawCode: string, payload: JoinRoomPayload) {
+  const room = await findRoomOrThrow(rawCode);
   const playerName = validatePlayerName(payload.playerName);
 
   if (room.status !== "lobby") {
@@ -375,14 +436,16 @@ export function joinRoom(rawCode: string, payload: JoinRoomPayload) {
   const player = createPlayer(playerName, false);
   room.players.push(player);
 
+  await persistRoom(room);
+
   return {
     player: clonePlayer(player),
     room: cloneRoom(room),
   };
 }
 
-export function leaveRoom(rawCode: string, payload: LeaveRoomPayload) {
-  const room = findRoomOrThrow(rawCode);
+export async function leaveRoom(rawCode: string, payload: LeaveRoomPayload) {
+  const room = await findRoomOrThrow(rawCode);
   const playerId = payload.playerId.trim();
 
   if (!playerId) {
@@ -402,7 +465,7 @@ export function leaveRoom(rawCode: string, payload: LeaveRoomPayload) {
   const [removedPlayer] = room.players.splice(playerIndex, 1);
 
   if (room.players.length === 0) {
-    getRoomStore().delete(room.code);
+    await deleteRoom(room.code);
 
     return {
       removedPlayer: removedPlayer ? clonePlayer(removedPlayer) : null,
@@ -415,14 +478,16 @@ export function leaveRoom(rawCode: string, payload: LeaveRoomPayload) {
     syncHostFlags(room);
   }
 
+  await persistRoom(room);
+
   return {
     removedPlayer: removedPlayer ? clonePlayer(removedPlayer) : null,
     room: cloneRoom(room),
   };
 }
 
-export function startRoom(rawCode: string, payload: StartRoomPayload) {
-  const room = findRoomOrThrow(rawCode);
+export async function startRoom(rawCode: string, payload: StartRoomPayload) {
+  const room = await findRoomOrThrow(rawCode);
   const playerId = payload.playerId.trim();
 
   if (room.status !== "lobby") {
@@ -468,17 +533,19 @@ export function startRoom(rawCode: string, payload: StartRoomPayload) {
   room.lastRoundResults = null;
   syncHostFlags(room);
 
+  await persistRoom(room);
+
   return {
     destination: getRoomGamePath(room.code),
     room: cloneRoom(room),
   };
 }
 
-function requirePlayingRoom(rawCode: string): {
+async function requirePlayingRoom(rawCode: string): Promise<{
   room: Room;
   gameState: TemporaryGameState;
-} {
-  const room = findRoomOrThrow(rawCode);
+}> {
+  const room = await findRoomOrThrow(rawCode);
 
   if (room.status !== "playing" || !room.gameState) {
     throw new RoomServiceError(
@@ -715,21 +782,24 @@ function startNextRound(
   room.roundAnswers = buildEmptyRoundAnswers(room.settings.categories);
 }
 
-export function getRoomForGameClient(rawCode: string): Room {
-  const room = findRoomOrThrow(rawCode);
+export async function getRoomForGameClient(rawCode: string): Promise<Room> {
+  const room = await findRoomOrThrow(rawCode);
 
   if (room.status !== "playing" && room.status !== "finished") {
     return cloneRoom(room);
   }
 
-  return cloneRoom(advancePhase(room));
+  advancePhase(room);
+  await persistRoom(room);
+
+  return cloneRoom(room);
 }
 
-export function submitAnswers(
+export async function submitAnswers(
   rawCode: string,
   payload: SubmitAnswersPayload,
-): { room: Room; submittedCount: number } {
-  const { room, gameState } = requirePlayingRoom(rawCode);
+): Promise<{ room: Room; submittedCount: number }> {
+  const { room, gameState } = await requirePlayingRoom(rawCode);
   const previousPhase = gameState.phase;
   const stopCountdownEndsAtBefore = gameState.stopCountdownEndsAt;
 
@@ -791,14 +861,19 @@ export function submitAnswers(
     submittedCount += 1;
   }
 
+  await persistRoom(room);
+
   return {
     room: cloneRoom(room),
     submittedCount,
   };
 }
 
-export function triggerStop(rawCode: string, payload: StopPayload): Room {
-  const { room, gameState } = requirePlayingRoom(rawCode);
+export async function triggerStop(
+  rawCode: string,
+  payload: StopPayload,
+): Promise<Room> {
+  const { room, gameState } = await requirePlayingRoom(rawCode);
 
   advancePhase(room);
 
@@ -820,6 +895,8 @@ export function triggerStop(rawCode: string, payload: StopPayload): Room {
   gameState.stopCountdownEndsAt = now + stopCountdownSeconds * 1000;
   gameState.roundEndsAt = gameState.stopCountdownEndsAt;
 
+  await persistRoom(room);
+
   return cloneRoom(room);
 }
 
@@ -828,11 +905,11 @@ export function triggerStop(rawCode: string, payload: StopPayload): Room {
  * the post-review scoreboard. Only the host may press it, and only while the
  * game is holding on the "next-round" phase.
  */
-export function beginNextRound(
+export async function beginNextRound(
   rawCode: string,
   payload: NextRoundPayload,
-): Room {
-  const { room, gameState } = requirePlayingRoom(rawCode);
+): Promise<Room> {
+  const { room, gameState } = await requirePlayingRoom(rawCode);
 
   if (gameState.phase !== "next-round") {
     throw new RoomServiceError(
@@ -854,14 +931,16 @@ export function beginNextRound(
 
   startNextRound(room, gameState, Date.now());
 
+  await persistRoom(room);
+
   return cloneRoom(room);
 }
 
-export function castVote(
+export async function castVote(
   rawCode: string,
   payload: VotePayload,
-): { room: Room; finalized: boolean } {
-  const { room, gameState } = requirePlayingRoom(rawCode);
+): Promise<{ room: Room; finalized: boolean }> {
+  const { room, gameState } = await requirePlayingRoom(rawCode);
 
   advancePhase(room);
 
@@ -914,6 +993,8 @@ export function castVote(
   const wasFinalized = gameState.phase;
 
   advancePhase(room);
+
+  await persistRoom(room);
 
   return {
     room: cloneRoom(room),
